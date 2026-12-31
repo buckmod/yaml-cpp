@@ -1,0 +1,41 @@
+name: Test yaml-cpp
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 25
+    env:
+      JOBS: 3
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install development tools
+        run: |
+          dnf install -y git gawk diffutils tar gzip zstd binutils python3 \
+            clang clang-tools-extra llvm lld compiler-rt libcxx-devel libcxx-static \
+            libcxxabi-devel libcxxabi-static libunwind-devel gcc-c++ libstdc++-devel libasan libubsan
+          curl -fsSL --retry 3 https://github.com/facebook/dotslash/releases/download/v0.5.9/dotslash-linux-musl.x86_64.tar.gz -o /tmp/dotslash.tar.gz
+          echo "5cefa0f258e0a58ae53c7a9a5be3890574ddd33d57c66bc9c143cb411012d72a  /tmp/dotslash.tar.gz" | sha256sum -c -
+          tar xf /tmp/dotslash.tar.gz -C /usr/local/bin
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the port and run upstream tests
+        run: |
+          ./buck2 mod check
+          ./buck2 build //: -c cxx.compiler=${{ matrix.compiler }} -j "$JOBS"
+          ./buck2 test //:upstream -c cxx.compiler=${{ matrix.compiler }} -j "$JOBS"
+      - name: Test the port as a local dependency
+        run: tests/consumer.sh ${{ matrix.compiler }}
